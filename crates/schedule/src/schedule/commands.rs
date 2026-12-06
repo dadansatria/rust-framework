@@ -4,7 +4,6 @@ use std::time::Duration;
 
 use comfy_table::Cell;
 use futures_util::stream::{FuturesUnordered, StreamExt};
-use jiff::tz::TimeZone;
 use jiff::{Timestamp, Unit, ZonedDateTime};
 use serde::Serialize;
 use tokio::sync::OnceCell;
@@ -504,6 +503,10 @@ impl List {
         } else {
             let verbose = console.is_verbose();
             let repeats = schedule.tasks.iter().any(|task| task.repeat_seconds.is_some());
+            let zones = schedule
+                .tasks
+                .iter()
+                .any(|task| task.timezone_name() != "UTC");
             let mut headers = vec!["Task"];
             if verbose {
                 headers.push("Command");
@@ -512,7 +515,10 @@ impl List {
             if repeats {
                 headers.push("Repeat");
             }
-            headers.push("Next run (UTC)");
+            headers.push("Next run");
+            if zones {
+                headers.push("Timezone");
+            }
 
             console.listing(
                 headers,
@@ -535,12 +541,11 @@ impl List {
                     }
                     row.push(Cell::new(task.next_run(now).map_or_else(
                         || "No occurrence within four years".to_owned(),
-                        |next| {
-                            next.with_time_zone(TimeZone::UTC)
-                                .strftime("%Y-%m-%d %H:%M:%S")
-                                .to_string()
-                        },
+                        |next| next.strftime("%Y-%m-%d %H:%M:%S").to_string(),
                     )));
+                    if zones {
+                        row.push(Cell::new(task.timezone_name()));
+                    }
                     row
                 }),
             );

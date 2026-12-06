@@ -32,7 +32,8 @@ pub struct Task {
     pub(super) description: String,
     pub(super) name: Option<String>,
     pub(super) fields: [String; 5],
-    timezone: TimeZone,
+    pub(super) timezone: TimeZone,
+    pub(super) timezone_explicit: bool,
     pub(super) invalid: Option<String>,
     pub(super) repeat_seconds: Option<u8>,
     pub(super) blocking: bool,
@@ -103,6 +104,7 @@ impl Task {
             action,
             fields: std::array::from_fn(|_| "*".to_owned()),
             timezone: TimeZone::UTC,
+            timezone_explicit: false,
             invalid: None,
             repeat_seconds: None,
             blocking: false,
@@ -269,7 +271,15 @@ impl Task {
 
     /// Evaluate the task's schedule and time windows in the given IANA timezone instead of UTC.
     ///
-    /// An unknown timezone stops the application from starting.
+    /// An unknown timezone stops the application from starting. Without `timezone`, the task uses
+    /// the application's default from [`Schedule::timezone`](super::Schedule::timezone) or the
+    /// `SCHEDULE_TIMEZONE` environment variable, falling back to UTC.
+    ///
+    /// Daylight saving transitions follow the wall clock: a daily task at a time the clocks skip
+    /// doesn't run that day, and a daily task at a time the clocks repeat runs twice, once in each
+    /// offset. An hourly task runs once per real hour through both transitions. This differs from
+    /// classic cron, which runs a job in a skipped hour right after the change and runs a job in a
+    /// repeated hour only once.
     ///
     /// ```
     /// laravel::Application::configure().with_schedule(|schedule, _| {
@@ -282,7 +292,10 @@ impl Task {
     pub fn timezone(&mut self, timezone: impl AsRef<str>) -> &mut Self {
         let name = timezone.as_ref();
         match TimeZone::get(name).ok().filter(|zone| zone.iana_name().is_some()) {
-            Some(zone) => self.timezone = zone,
+            Some(zone) => {
+                self.timezone = zone;
+                self.timezone_explicit = true;
+            }
             None => {
                 self.invalid.get_or_insert_with(|| format!("unknown timezone `{name}`"));
             }
